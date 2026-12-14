@@ -225,7 +225,8 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
     <div class="drop" id="drop">
       <p>Scatta o carica la foto della scheda compilata<br><small>dall'alto, foglio intero, senza flash né riflessi</small></p>
       <div class="row" style="justify-content:center">
-        <label class="btn" style="color:#fff;margin:0">📷 Scatta / carica<input id="file" type="file" accept="image/*" capture="environment" multiple hidden></label>
+        <label class="btn" style="color:#fff;margin:0">📷 Scatta<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn sec" style="margin:0">🖼 Carica foto<input id="file2" type="file" accept="image/*" multiple hidden></label>
       </div>
     </div>
     <div id="log"></div>
@@ -274,7 +275,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.12.1';
+const VERSION = '0.12.2';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -2238,7 +2239,7 @@ async function readOne(name, img, code){
   READS.unshift(res); CUR = res; saveReading(res); showRead(res); renderReadList();
   logm(`✓ ${name}: ${res.payload}${res.manual ? ' (codice a mano)' : ''}`);
 }
-$('file').onchange = async e => {
+$('file').onchange = $('file2').onchange = async e => {
   const files = [...e.target.files]; e.target.value = '';
   for (const f of files){
     logm(`Lettura di ${f.name}… (la prima volta carica il motore di lettura, ~10 MB)`);
