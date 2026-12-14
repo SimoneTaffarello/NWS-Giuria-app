@@ -1,5 +1,5 @@
 // NWS Giuria: cache per uso offline (app + librerie di lettura)
-const C = 'nwsg-v0.12.0';
+const C = 'nwsg-v0.12.1';
 const CORE = ['./', 'index.html', 'manifest.json', 'icon.svg',
   'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',
   'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',

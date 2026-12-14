@@ -274,7 +274,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.12.0';
+const VERSION = '0.12.1';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -2787,7 +2787,7 @@ const ARCH = (() => {
     if (off){ box.hidden = true; bar.hidden = true; return; }
     const s = auth(), q = coda(), nq = q.filter(x => x.t === 'letture').length, nl = Object.keys(load('letture') || {}).length;
     const rete = navigator.onLine;
-    bar.hidden = false;
+    bar.hidden = false; box.hidden = false;
     bar.className = 'arch-bar ' + (!s ? 'warn' : stato ? 'bad' : q.length ? 'warn' : 'ok');
     bar.textContent = !s ? 'Archivio online: non connesso (le letture restano su questo dispositivo)'
       : (stato ? '⚠ ' + stato + ' · ' : rete ? '✓ online · ' : '✗ senza rete · ') + `letture: ${nl} sul dispositivo` + (nq ? `, ${nq} in attesa di rete` : ', tutte nell\'archivio') + (q.length - nq ? ` · ${q.length - nq} altre modifiche in attesa` : '') + (lastOk ? ` · ultimo invio ${hhmm(lastOk)}` : '');
