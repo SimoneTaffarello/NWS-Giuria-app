@@ -266,7 +266,8 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
   <p>1. Inserisci i dati della gara e genera le schede: ognuna ha un QR che identifica tappa, sezione, giudice, foglio e pettorali.</p>
   <p>2. Dopo la gara fotografa ogni scheda. L'app trova i 4 quadrati neri, raddrizza la foto, legge il QR e misura ogni cerchio. Scatta dall'alto, senza flash né riflessi sul foglio.</p>
   <p>3. Le anomalie (cerchi dubbi, totale scritto, correzioni, assenti con voti, righe vuote) vengono evidenziate per la verifica.</p>
-  <p class="hint">Demo di studio — versione <span id="ver"></span>. La lettura avviene sul dispositivo: nessuna foto viene inviata.</p></div>
+  <p class="hint">Demo di studio — versione <span id="ver"></span>. La lettura avviene sul dispositivo: nessuna foto viene inviata.</p>
+  <p class="hint"><a href="#" id="b-diag">Scarica i dati dell'ultima lettura</a> (per la diagnosi: da mandare a chi segue l'app)</p></div>
 </section>
 </main>
 <div id="printArea"></div>
@@ -275,7 +276,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.12.2';
+const VERSION = '0.12.3';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -2236,6 +2237,7 @@ function logm(s){ $('log').textContent = s; }
 const PENDING = [];   // foto con QR illeggibile, in attesa del codice scritto a mano
 async function readOne(name, img, code){
   const res = await readSheet(img, code);
+  res.foto = {w: img.naturalWidth, h: img.naturalHeight};
   READS.unshift(res); CUR = res; saveReading(res); showRead(res); renderReadList();
   logm(`✓ ${name}: ${res.payload}${res.manual ? ' (codice a mano)' : ''}`);
 }
@@ -2837,6 +2839,26 @@ function pullClass(){
   const c = $('cl-gara').value; if (!c || !ARCH.attivo()) return;
   ARCH.prendiLetture(c).then(() => { renderClassifica(); renderDoppie(); }).catch(() => {});
 }
+
+/* ======================= DIAGNOSI ======================= */
+// file con l'immagine raddrizzata, la misura di ogni cerchio e il browser: serve a confrontare la lettura di un telefono con quella del PC
+function canvasNoise(){   // alcuni browser aggiungono rumore ai pixel letti dal canvas
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = 'rgb(128,128,128)'; x.fillRect(0, 0, 64, 64);
+  const d = x.getImageData(0, 0, 64, 64).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] !== 128 || d[i+1] !== 128 || d[i+2] !== 128) n++;
+  return n;
+}
+$('b-diag').onclick = e => {
+  e.preventDefault();
+  const r = READS[0]; if (!r){ alert('Nessuna lettura in questa sessione: leggi prima una scheda.'); return; }
+  const D = {ver: VERSION, quando: new Date().toISOString(), ua: navigator.userAgent, dpr: devicePixelRatio, pixelAlterati: canvasNoise(),
+    payload: r.payload, foto: r.foto, warp: [r.warp.canvas.width, r.warp.canvas.height],
+    cerchi: r.L.bubbles.map(b => ({r: b.row, g: b.giro, k: b.key, s: b.state, o: b.ovr || '', f: +(b.fill || 0).toFixed(3), raw: +(b.raw || 0).toFixed(3), base: +(b.base || 0).toFixed(3)})),
+    righe: r.rows.map(x => ({p: x.p, flags: x.flags})),
+    immagine: r.warp.canvas.toDataURL('image/jpeg', .9)};
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(D)], {type: 'application/json'}));
+  a.download = 'diagnosi_' + r.payload.replace(/[^A-Z0-9.]/gi, '_') + '.json'; document.body.appendChild(a); a.click(); a.remove();
+};
 
 /* ======================= NAV & PWA ======================= */
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => {
