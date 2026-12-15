@@ -276,7 +276,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.13.2';
+const VERSION = '0.13.3';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -1964,6 +1964,38 @@ function warpSheet(cv, canvas, pts){
   return {canvas: out, ink, gray: gr, w: G.W*S, h: G.H*S};
 }
 
+// QR che i lettori non decifrano (foglio incurvato, stampa sbavata): si confronta, modulo per modulo, con i QR di tutte le
+// schede delle gare salvate sul dispositivo; vale solo se una scheda coincide quasi del tutto (≥ 90%) e nettamente meglio delle altre
+function qrMatrix(data){ const q = qrcode(0, 'M'); q.addData(data, 'Alphanumeric'); q.make(); const n = q.getModuleCount(), m = new Uint8Array(n*n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) m[r*n + c] = q.isDark(r, c) ? 1 : 0; return {n, m}; }
+function qrByMatch(cv, full, qf, w0){
+  const cands = [...new Set(Object.values(load('gare') || {}).flatMap(g => { try { return buildSheets(g).map(sh => sh.payload); } catch(e){ return []; } }))];
+  if (!cands.length) return null;
+  const M = cands.map(qrMatrix), n = M[0].n;
+  if (M.some(x => x.n !== n)) return null;
+  let best = {sc: 0}, scores = new Float32Array(cands.length);
+  for (let rot = 0; rot < 4; rot++){
+    const pts = cornersFor(qf, rot), w = rot === 0 && w0 ? w0 : warpSheet(cv, full, pts), g = w.gray;
+    // soglia locale: a metà tra carta e inchiostro nella zona del QR
+    const X0 = Math.round((G.QR.x - 1)*S), Y0 = Math.round(Math.max(0, G.QR.y - 1)*S), WW = Math.round((G.QR.s + 2)*S), v = [];
+    for (let y = Y0; y < Y0 + WW && y < w.h; y += 2) for (let x = X0; x < X0 + WW && x < w.w; x += 2) v.push(g[y*w.w + x]);
+    v.sort((a, b) => a - b); const thr = (v[Math.floor(v.length*.1)] + v[Math.floor(v.length*.9)]) / 2;
+    const bits = new Uint8Array(n*n), sc_r = new Float32Array(cands.length);
+    for (const k of [.97, 1, 1.03]) for (let dy = -1.2; dy <= 1.21; dy += .15) for (let dx = -1.2; dx <= 1.21; dx += .15){
+      const md = G.QR.s*k / n, ox = G.QR.x + G.QR.s*(1 - k)/2 + dx, oy = G.QR.y + G.QR.s*(1 - k)/2 + dy;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++){
+        const px = Math.round((ox + (c + .5)*md)*S), py = Math.round((oy + (r + .5)*md)*S); let t = 0;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) t += g[(py + j)*w.w + px + i] || 255;
+        bits[r*n + c] = t/9 < thr ? 1 : 0;
+      }
+      M.forEach((x, i) => { let a = 0; for (let j = 0; j < n*n; j++) a += x.m[j] === bits[j]; const f = a/(n*n); if (f > sc_r[i]) sc_r[i] = f; });
+    }
+    sc_r.forEach((f, i) => { if (f > scores[i]) scores[i] = f; if (f > best.sc) best = {sc: f, i, rot, pts, warp: w}; });
+  }
+  const second = Math.max(0, ...[...scores].filter((_, i) => i !== best.i));
+  if (best.sc >= .90 && best.sc - second >= .06) return {qr: cands[best.i], pts: best.pts, warp: best.warp, sc: best.sc, second};
+  return null;
+}
 function decodeQR(warp, fallbackCanvas){
   const tries = [];
   const ctx = warp.canvas.getContext('2d');
@@ -2108,7 +2140,8 @@ async function readSheet(img, manual){
   srcM.delete();
   let warp = pts ? warpSheet(cv, full, pts) : null, w0 = null;
   if (!qr){ w0 = warpSheet(cv, full, cornersFor(qf, 0)); qr = decodeQR(w0, det); }
-  let isManual = false;
+  let isManual = false, qrMatch = false;
+  if (!qr && !manual){ const m = qrByMatch(cv, full, qf, w0); if (m){ qr = m.qr; pts = m.pts; warp = m.warp; qrMatch = true; } }
   if (!qr && manual){ qr = fixManual(manual); isManual = true; }
   const pl = parsePayload(qr);
   if (pl && pl.old) throw new Error('Scheda stampata con una versione precedente: ristampala.');
@@ -2194,7 +2227,7 @@ async function readSheet(img, manual){
   L.bubbles.filter(b => b.key === 'ASS' && b.state === 'D' && b.fill < .2).forEach(a => {
     if (L.bubbles.some(b => b.row === a.row && b.giro >= 0 && b.state === 'F')) a.state = 'E';
   });
-  const res = {pl, sh, L, warp, payload: qr, manual: isManual, orient: orient && {r: orient.r, gap: orient.gap}, at: new Date().toISOString()};
+  const res = {pl, sh, L, warp, payload: qr, manual: isManual, qrMatch, orient: orient && {r: orient.r, gap: orient.gap}, at: new Date().toISOString()};
   evaluate(res);
   return res;
 }
@@ -2281,7 +2314,7 @@ async function readOne(name, img, code){
   const res = await readSheet(img, code);
   res.foto = {w: img.naturalWidth, h: img.naturalHeight};
   READS.unshift(res); CUR = res; saveReading(res); showRead(res); renderReadList();
-  logm(`✓ ${name}: ${res.payload}${res.manual ? ' (codice a mano)' : ''}`);
+  logm(`✓ ${name}: ${res.payload}${res.manual ? ' (codice a mano)' : res.qrMatch ? ' (QR riconosciuto per confronto)' : ''}`);
 }
 $('file').onchange = $('file2').onchange = async e => {
   const files = [...e.target.files]; e.target.value = '';
