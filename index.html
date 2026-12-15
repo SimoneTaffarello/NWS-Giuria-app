@@ -276,7 +276,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.12.3';
+const VERSION = '0.13.0';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -295,7 +295,8 @@ const ZB = [['S', 2, 'piede-bacino-spalle · sguardo avanti'],
   ['C', 5, 'ampiezza braccia · braccio morbido · mano chiusa in spinta · mano aperta dietro · bastoncino inclinato'],
   ['I', 3, 'tallone → avampiede · piede-bastone insieme · bastone tra i piedi']];
 const ZBN = {S:'SUPERIORE', C:'CENTRALE', I:'INFERIORE', K:'SINCRONIA'};
-const NUM_COL = '#333';         // colore dei numeri stampati dentro i cerchi
+const NUM_COL = '#a0a0a0';      // numeri stampati dentro i cerchi (schede NWS4): grigio medio-chiaro, sotto la soglia dell'inchiostro, così il pennarello sopra il numero si vede
+const numCol = payload => /^NWS3\./.test(payload || '') ? '#333' : NUM_COL;   // le schede NWS3 hanno i numeri neri
 // schede versione 3 (QR NWS3): intestazione più bassa, righe più alte, totale scritto a mano per ogni giro e per la riga
 const G = {W:297,H:210,FID:6,FIDP:[[4,4],[287,4],[4,200],[287,200]],TX:4,TW:289,TY:18.5,H1:4.4,H2:3.2,H3:8,RH:6.5,NR:25,
            FIX:[10,6,6.5],QR:{x:265,y:3.4,s:14},R:2.4,DB:5.2,DG:.6,DM:.7};
@@ -530,7 +531,7 @@ function sheetSVG(sh){
       const red = b.key === 'AE';
       o.push(`<circle cx="${b.cx}" cy="${b.cy}" r="${b.r}" fill="none" stroke="${red ? '#c0392b' : '#222'}" stroke-width="${red ? .38 : .28}"/>`);
       if (b.val !== undefined){   // numeri grandi e marcati; nei cerchi piccoli (scala 0–20 del capo) i numeri a due cifre un po' più stretti
-        const big = b.r >= 2.2, fs = b.r*(big ? 1.45 : b.val > 9 ? 1.2 : 1.45); o.push(txt(b.cx, b.cy + fs*.36, b.val, {fs, fw:800, fill:NUM_COL, a:'middle'})); }
+        const big = b.r >= 2.2, fs = b.r*(big ? 1.45 : b.val > 9 ? 1.2 : 1.45); o.push(txt(b.cx, b.cy + fs*.36, b.val, {fs, fw:800, fill:numCol(sh.payload), a:'middle'})); }
     }
   });
   L.boxes.forEach(b => { if (b.key !== 'SG') o.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="#a0a0a0" stroke-width=".3"/>`); });   // grigio medio-chiaro: l’inchiostro delle cifre si distingue dal bordo
@@ -551,12 +552,12 @@ function sheetSVG(sh){
 /* ======================= GARA → SCHEDE ======================= */
 function chk(s){ let t = 0; for (const c of s) t = (t*31 + c.charCodeAt(0)) % 1679; return (t % 36).toString(36).toUpperCase(); }
 function makePayload(code, sec, judge, f, p1, p2){
-  const base = `NWS3.${code}.${sec}.${judge}.F${f}.${p1}.${p2}`;
+  const base = `NWS4.${code}.${sec}.${judge}.F${f}.${p1}.${p2}`;
   return base + '.' + chk(base);
 }
 function parsePayload(s){
   if (/^NWS[12]\./.test((s||'').trim().toUpperCase())) return {old: true};
-  const m = /^NWS3\.([A-Z0-9]+)\.(\d+)(IND|COP|MIX)\.(G\d+B?|C\d+)\.F(\d+)\.(\d+)\.(\d+)\.([0-9A-Z])$/.exec((s||'').trim().toUpperCase());
+  const m = /^NWS[34]\.([A-Z0-9]+)\.(\d+)(IND|COP|MIX)\.(G\d+B?|C\d+)\.F(\d+)\.(\d+)\.(\d+)\.([0-9A-Z])$/.exec((s||'').trim().toUpperCase());
   if (!m) return null;
   const base = s.trim().toUpperCase().slice(0, -2);
   return {code:m[1], sec:+m[2], type:m[3], judge:m[4].replace(/B$/, ''), variant: /B$/.test(m[4]) ? 'B' : 'A',
@@ -1975,7 +1976,7 @@ function orientByTemplate(cv, full, qf, tpl, w0){
 /* disegna il modulo vuoto alla stessa scala della foto raddrizzata e ne ricava la mappa d'inchiostro */
 const TPL_CACHE = {};
 async function templateInk(sh, payload){
-  const key = sh.kind + sh.type + (sh.variant || 'A') + sh.rows.length;
+  const key = sh.kind + sh.type + (sh.variant || 'A') + sh.rows.length + numCol(payload);
   if (TPL_CACHE[key]) return TPL_CACHE[key];
   const blank = Object.assign({title:'', subtitle:'', meta:[], ins:'', payload, post1:1, post2:2, prova1:'', prova2:''}, sh);
   const svg = sheetSVG(blank).replace(`width="${G.W}mm" height="${G.H}mm"`, `width="${G.W*S}" height="${G.H*S}"`);
@@ -2084,7 +2085,7 @@ async function readSheet(img, manual){
   const pl = parsePayload(qr);
   if (pl && pl.old) throw new Error('Scheda stampata con una versione precedente: ristampala.');
   if (!pl){
-    if (isManual) throw new Error(`Codice "${qr}" non valido: copialo per intero, es. NWS3.MES27.1IND.G1.F1.1.25.X`);
+    if (isManual) throw new Error(`Codice "${qr}" non valido: copialo per intero, es. NWS4.MES27.1IND.G1.F1.1.25.X`);
     if (qr) throw new Error(`QR non riconosciuto: ${qr}`);
     const e = new Error('QR non leggibile: scrivi il codice stampato in basso a destra della scheda.'); e.needCode = true; throw e;
   }
@@ -2255,8 +2256,8 @@ $('file').onchange = $('file2').onchange = async e => {
 };
 function renderPending(){
   $('needcode').innerHTML = PENDING.map((p, i) => `<div class="card" style="margin:12px 0 0;padding:12px;border:1px solid var(--warn)">
-    <b>${esc(p.name)}</b>: QR non leggibile.<p class="hint">Scrivi il codice stampato in basso a destra della scheda, dopo «Codice» (es. NWS3.MES27.1IND.G1.F1.1.25.X).</p>
-    <div class="row" style="margin-top:8px;gap:8px"><input data-i="${i}" placeholder="NWS3.…" autocapitalize="characters" autocomplete="off" spellcheck="false" style="flex:1;font-family:ui-monospace,monospace">
+    <b>${esc(p.name)}</b>: QR non leggibile.<p class="hint">Scrivi il codice stampato in basso a destra della scheda, dopo «Codice» (es. NWS4.MES27.1IND.G1.F1.1.25.X).</p>
+    <div class="row" style="margin-top:8px;gap:8px"><input data-i="${i}" placeholder="NWS4.…" autocapitalize="characters" autocomplete="off" spellcheck="false" style="flex:1;font-family:ui-monospace,monospace">
     <button class="btn" data-go="${i}">Leggi</button><button class="btn sec" data-drop="${i}">Scarta</button></div>
     <p class="hint" data-msg="${i}"></p></div>`).join('');
   document.querySelectorAll('#needcode [data-go]').forEach(b => b.onclick = async () => {
