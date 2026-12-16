@@ -240,7 +240,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
   <div class="scan" id="scan" hidden>
     <div class="card"><h2 id="sc-title">Scheda</h2>
       <div class="cv-wrap"><canvas id="cv"></canvas></div>
-      <p class="hint">Verde = pieno · arancio = dubbio · rosso con la X = barrato dal giudice (non conta) · blu = segnato a mano · grigio barrato = tolto a mano. Tocca un cerchio per correggerlo, toccalo di nuovo per annullare.</p></div>
+      <p class="hint">Verde = pieno · arancio = dubbio · rosso con la X = barrato dal giudice (non conta) · blu = segnato a mano · grigio barrato = tolto a mano. Cerchio dubbio o barrato: un tocco lo cancella, due tocchi lo approvano. Cerchio vuoto: un tocco lo segna. Cerchio pieno: un tocco lo toglie.</p></div>
     <div class="card"><h2>Voti letti</h2><div id="sc-sum"></div><div id="sc-table"></div>
       <button class="btn sec" id="b-del" style="margin-top:12px">Elimina questa lettura</button></div>
   </div>
@@ -276,7 +276,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.13.7';
+const VERSION = '0.13.8';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -2389,8 +2389,9 @@ $('cv').addEventListener('click', e => {
   const rect = e.target.getBoundingClientRect(), x = (e.clientX - rect.left) * (e.target.width / rect.width) / S, y = (e.clientY - rect.top) * (e.target.height / rect.height) / S;
   const b = CUR.L.bubbles.find(b => Math.hypot(b.cx + (b.ox||0) - x, b.cy + (b.oy||0) - y) <= b.r + .4);
   if (!b) return;
-  // ogni tocco fa un passo e poi torna alla lettura automatica: vuoto → segnato → auto; pieno → tolto → auto; dubbio → pieno → vuoto → auto
-  const next = {E: ['F'], F: ['E'], D: ['F', 'E'], X: ['F', 'E']}[b.state], i = b.ovr ? next.indexOf(b.ovr) + 1 : 0;
+  // ogni tocco fa un passo e poi torna alla lettura automatica: vuoto → segnato → auto; pieno → tolto → auto;
+  // dubbio o barrato: un tocco cancella, due tocchi approvano, tre tornano alla lettura automatica
+  const next = {E: ['F'], F: ['E'], D: ['E', 'F'], X: ['E', 'F']}[b.state], i = b.ovr ? next.indexOf(b.ovr) + 1 : 0;
   if (i < next.length) b.ovr = next[i]; else delete b.ovr;
   evaluate(CUR); saveReading(CUR); showRead(CUR); renderReadList();
 });
@@ -2429,13 +2430,19 @@ function showRead(res){
     return `<tr><td class="n">${r.p}<br><small>${chi}</small></td><td>${cell(0)}</td><td>${cell(1)}</td><td>${note}${btn}</td></tr>`;
   }).join('') + '</table>' +
     `<p class="hint" style="margin-top:12px">La lettura si salva da sola, anche dopo ogni correzione.</p>` +
-    `<div class="row" style="margin-top:8px"><button class="btn" id="b-next">📷 Leggi la prossima scheda</button><span class="hint" style="margin:0">${nf ? nf + ' righe ancora da verificare: puoi tornarci dall’elenco qui sotto' : ''}</span></div>`;
+    (() => { let manc = null; try { const C = computeClassifica(res.pl.code); if (C) manc = C.mancanti.length; } catch(e){}
+      const fine = manc === 0;
+      return `<div class="row" style="margin-top:8px"><button class="btn" id="b-next">${fine ? '🏁 Tutte le schede lette: vai alla classifica' : '📷 Leggi la prossima scheda'}</button>` +
+        `<span class="hint" style="margin:0">${[manc ? `mancano ${manc} schede` : '', nf ? nf + ' righe ancora da verificare: puoi tornarci dall’elenco qui sotto' : ''].filter(Boolean).join(' · ')}</span></div>`; })();
   document.querySelectorAll('#sc-table [data-ok]').forEach(b => b.onclick = () => {
     const p = +b.dataset.ok; res.ok = res.ok || {};
     if (res.ok[p]) delete res.ok[p]; else res.ok[p] = true;
     saveReading(res); showRead(res); renderReadList();
   });
-  $('b-next').onclick = () => { window.scrollTo({top: 0}); $('file').click(); };
+  $('b-next').onclick = () => {
+    if (/classifica/.test($('b-next').textContent)){ document.querySelector('#nav button[data-t=class]').click();
+      if ($('cl-gara').value !== res.pl.code){ $('cl-gara').value = res.pl.code; $('cl-gara').onchange(); } window.scrollTo({top: 0}); return; }
+    window.scrollTo({top: 0}); $('file').click(); };
 }
 // elimina la lettura mostrata: esce dall'elenco e dai voti salvati, quindi dalla classifica (doppio tocco per sicurezza)
 $('b-del').onclick = () => {
