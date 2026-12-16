@@ -276,7 +276,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.13.3';
+const VERSION = '0.13.4';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -1993,6 +1993,7 @@ function qrByMatch(cv, full, qf, w0){
     sc_r.forEach((f, i) => { if (f > scores[i]) scores[i] = f; if (f > best.sc) best = {sc: f, i, rot, pts, warp: w}; });
   }
   const second = Math.max(0, ...[...scores].filter((_, i) => i !== best.i));
+  LAST_DIAG.confrontoQR = {migliore: +best.sc.toFixed(3), secondo: +second.toFixed(3), qr: cands[best.i], rot: best.rot, candidati: cands.length};
   if (best.sc >= .90 && best.sc - second >= .06) return {qr: cands[best.i], pts: best.pts, warp: best.warp, sc: best.sc, second};
   return null;
 }
@@ -2130,7 +2131,9 @@ function smoothOffsets(raw){
 async function readSheet(img, manual){
   const cv = await loadOpenCV();
   const full = imgToCanvas(img, 3000), det = imgToCanvas(img, 1400);
+  LAST_DIAG = {foto: {w: img.naturalWidth || img.width, h: img.naturalHeight || img.height}, full, k: full._k};   // per la diagnosi, anche se la lettura fallisce
   const quads = findFiducials(cv, det, true);
+  LAST_DIAG.angoli = quads.length;
   if (!quads.length) throw new Error('Non trovo i 4 quadrati neri agli angoli: rifai la foto con il foglio intero e ben illuminato.');
   const kk = full.width / det.width, QF = quads.map(q => q.map(p => ({x: p.x*kk, y: p.y*kk})));
   // orientamento: prova le 4 rotazioni finché il QR si legge nella posizione attesa (solo con gli angoli migliori:
@@ -2323,6 +2326,7 @@ $('file').onchange = $('file2').onchange = async e => {
     let img = null;
     try { img = await fileToImg(f); await readOne(f.name, img); }
     catch(err){
+      if (LAST_DIAG) LAST_DIAG.errore = err.message;
       logm(`✗ ${f.name}: ${err.message}`); console.error(err);
       if (err.needCode){ PENDING.push({name: f.name, img}); renderPending(); }
     }
@@ -2917,6 +2921,7 @@ function pullClass(){
 
 /* ======================= DIAGNOSI ======================= */
 // file con l'immagine raddrizzata, la misura di ogni cerchio e il browser: serve a confrontare la lettura di un telefono con quella del PC
+let LAST_DIAG = null;
 function canvasNoise(){   // alcuni browser aggiungono rumore ai pixel letti dal canvas
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
   x.fillStyle = 'rgb(128,128,128)'; x.fillRect(0, 0, 64, 64);
@@ -2925,14 +2930,18 @@ function canvasNoise(){   // alcuni browser aggiungono rumore ai pixel letti dal
 }
 $('b-diag').onclick = e => {
   e.preventDefault();
-  const r = READS[0]; if (!r){ alert('Nessuna lettura in questa sessione: leggi prima una scheda.'); return; }
-  const D = {ver: VERSION, quando: new Date().toISOString(), ua: navigator.userAgent, dpr: devicePixelRatio, pixelAlterati: canvasNoise(),
+  const r = READS[0], L = LAST_DIAG;
+  if (!r && !L){ alert('Nessuna lettura in questa sessione: leggi prima una scheda.'); return; }
+  const base = {ver: VERSION, quando: new Date().toISOString(), ua: navigator.userAgent, dpr: devicePixelRatio, pixelAlterati: canvasNoise(),
+    ultimoTentativo: L && {foto: L.foto, ridotta: [L.full.width, L.full.height], k: L.k, angoli: L.angoli, confrontoQR: L.confrontoQR || null, errore: L.errore || null,
+      immagine: L.full.toDataURL('image/jpeg', .92)}};
+  const D = !r || (L && L.errore) ? base : Object.assign(base, {
     payload: r.payload, foto: r.foto, warp: [r.warp.canvas.width, r.warp.canvas.height],
     cerchi: r.L.bubbles.map(b => ({r: b.row, g: b.giro, k: b.key, s: b.state, o: b.ovr || '', f: +(b.fill || 0).toFixed(3), raw: +(b.raw || 0).toFixed(3), base: +(b.base || 0).toFixed(3)})),
     righe: r.rows.map(x => ({p: x.p, flags: x.flags})),
-    immagine: r.warp.canvas.toDataURL('image/jpeg', .9)};
+    immagine: r.warp.canvas.toDataURL('image/jpeg', .9)});
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(D)], {type: 'application/json'}));
-  a.download = 'diagnosi_' + r.payload.replace(/[^A-Z0-9.]/gi, '_') + '.json'; document.body.appendChild(a); a.click(); a.remove();
+  a.download = 'diagnosi_' + (D.payload || 'lettura_fallita').replace(/[^A-Z0-9.]/gi, '_') + '.json'; document.body.appendChild(a); a.click(); a.remove();
 };
 
 /* ======================= NAV & PWA ======================= */
