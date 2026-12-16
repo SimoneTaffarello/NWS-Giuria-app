@@ -276,7 +276,7 @@ table.res th{background:var(--s2);font-family:var(--fh);font-weight:700;font-siz
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 'use strict';
-const VERSION = '0.13.6';
+const VERSION = '0.13.7';
 document.getElementById('ver').textContent = VERSION;
 { const hv = document.createElement('span'); hv.className = 'hsub'; hv.style.marginLeft = 'auto'; hv.textContent = 'v' + VERSION; const hd = document.querySelector('header'); if (hd) hd.appendChild(hv); }
 const OPENCV_URL = 'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js';
@@ -2401,14 +2401,19 @@ function digitImgs(res, r, g){
     return `<img src="${c.toDataURL('image/jpeg', .7)}">`;
   }).join('');
 }
+// righe controllate a mano dal comitato: la nota resta visibile ma non conta più tra le righe da verificare.
+// si può segnare solo una riga con un voto in ogni giro (o assente): il trattino va prima corretto sui cerchi
+const completa = r => r.ass || r.giri.every(g => g.score !== null || g.ae || g.np);
+const verificata = (res, r) => !!(res.ok && res.ok[r.p]) && completa(r);
+const daVerificare = (res, r) => r.flags.length > 0 && !verificata(res, r);
 function showRead(res){
   $('scan').hidden = false; resetDel();
   const pl = res.pl;
   $('sc-title').textContent = `${pl.judge.startsWith('G') ? 'Giudice ' + pl.judge + (pl.variant === 'B' ? ' (zone)' : '') : 'Capo ' + pl.judge.slice(1)} · ${pl.type} · foglio ${pl.foglio} · ${pl.code}`;
   drawOverlay(res);
-  const nf = res.rows.filter(r => r.flags.length).length;
+  const nf = res.rows.filter(r => daVerificare(res, r)).length;
   $('sc-sum').innerHTML = `<p>${res.rows.length} righe · ${res.rows.filter(r => r.ass).length} assenti · ` +
-    (nf ? `<span class="pill warn">${nf} righe da verificare</span>` : `<span class="pill ok">nessuna anomalia</span>`) + '</p>';
+    (nf ? `<span class="pill warn">${nf} righe da verificare</span>` : `<span class="pill ok">tutto a posto</span>`) + '</p>';
   const capo = res.sh.kind === 'capo';
   $('sc-table').innerHTML = '<table class="res"><tr><th>Pett.</th><th>1° giro</th><th>2° giro</th><th>Note</th></tr>' + res.rows.map((r, i) => {
     const cell = g => { const x = r.giri[g]; if (r.ass) return '<span class="pill">ASS</span>';
@@ -2417,8 +2422,20 @@ function showRead(res){
       return `<b>${val}</b>${det}<div class="digits">${digitImgs(res, i, g)}</div>`; };
     const row = res.sh.rows[i] || {}, asd = [].concat(row.campi || []).map(c => Object.entries(c).find(([h]) => ASD_RE.test(h))).filter(Boolean).map(e => e[1]);
     const chi = [row.nome, res.sh.type === 'IND' ? row.cat : catLabel(row.cat || ''), [...new Set(asd)].join(' / ')].filter(Boolean).map(esc).join(' · ');
-    return `<tr><td class="n">${r.p}<br><small>${chi}</small></td><td>${cell(0)}</td><td>${cell(1)}</td><td>${r.flags.map(f => `<span class="pill warn">${esc(f)}</span>`).join(' ')}</td></tr>`;
-  }).join('') + '</table>';
+    const ok = verificata(res, r), note = r.flags.map(f => `<span class="pill ${ok ? '' : 'warn'}"${ok ? ' style="text-decoration:line-through"' : ''}>${esc(f)}</span>`).join(' ');
+    const btn = !r.flags.length ? '' : ok ? ` <span class="pill ok">✓ verificata</span> <button class="btn sec" data-ok="${r.p}" style="padding:2px 8px;font-size:12px">annulla</button>`
+      : completa(r) ? ` <button class="btn" data-ok="${r.p}" style="padding:4px 10px;font-size:12px">✓ Verificata</button>`
+      : ` <small>manca un voto (—): correggi i cerchi</small>`;
+    return `<tr><td class="n">${r.p}<br><small>${chi}</small></td><td>${cell(0)}</td><td>${cell(1)}</td><td>${note}${btn}</td></tr>`;
+  }).join('') + '</table>' +
+    `<p class="hint" style="margin-top:12px">La lettura si salva da sola, anche dopo ogni correzione.</p>` +
+    `<div class="row" style="margin-top:8px"><button class="btn" id="b-next">📷 Leggi la prossima scheda</button><span class="hint" style="margin:0">${nf ? nf + ' righe ancora da verificare: puoi tornarci dall’elenco qui sotto' : ''}</span></div>`;
+  document.querySelectorAll('#sc-table [data-ok]').forEach(b => b.onclick = () => {
+    const p = +b.dataset.ok; res.ok = res.ok || {};
+    if (res.ok[p]) delete res.ok[p]; else res.ok[p] = true;
+    saveReading(res); showRead(res); renderReadList();
+  });
+  $('b-next').onclick = () => { window.scrollTo({top: 0}); $('file').click(); };
 }
 // elimina la lettura mostrata: esce dall'elenco e dai voti salvati, quindi dalla classifica (doppio tocco per sicurezza)
 $('b-del').onclick = () => {
@@ -2436,7 +2453,7 @@ $('b-del').onclick = () => {
 function resetDel(){ const btn = $('b-del'); delete btn.dataset.ok; btn.textContent = 'Elimina questa lettura'; btn.style.background = ''; btn.style.color = ''; }
 function renderReadList(){
   $('readList').innerHTML = READS.length ? READS.map((r, i) => {
-    const nf = r.rows.filter(x => x.flags.length).length;
+    const nf = r.rows.filter(x => daVerificare(r, x)).length;
     return `<div class="it" data-i="${i}"><span>${esc(r.payload)}${r.manual ? ' <span class="pill">codice a mano</span>' : ''}</span><span class="pill ${nf ? 'warn' : 'ok'}">${nf ? nf + ' da verificare' : 'ok'}</span></div>`;
   }).join('') : '<p class="hint">Nessuna.</p>';
   [...document.querySelectorAll('#readList .it')].forEach(el => el.onclick = () => { CUR = READS[+el.dataset.i]; showRead(CUR); window.scrollTo({top: 0}); });
@@ -2447,7 +2464,7 @@ function renderReadList(){
 function saveReading(res){
   const all = load('letture') || {}; res.uid = res.uid || ARCH.uuid();
   all[res.payload] = {payload: res.payload, code: res.pl.code, sec: res.pl.sec, judge: res.pl.judge, kind: res.sh.kind, foglio: res.pl.foglio, at: res.at,
-    rows: res.rows.map(r => ({p: r.p, ass: r.ass, flags: r.flags.length, giri: r.giri.map(g => ({score: g.score, sync: g.sync, ae: !!g.ae, np: !!g.np, z: g.zone && g.score !== null ? {S: g.zone.S, C: g.zone.C, I: g.zone.I} : null}))})), id: res.uid, dev: ARCH.device()};
+    rows: res.rows.map(r => ({p: r.p, ass: r.ass, flags: daVerificare(res, r) ? r.flags.length : 0, ok: verificata(res, r) || undefined, giri: r.giri.map(g => ({score: g.score, sync: g.sync, ae: !!g.ae, np: !!g.np, z: g.zone && g.score !== null ? {S: g.zone.S, C: g.zone.C, I: g.zone.I} : null}))})), id: res.uid, dev: ARCH.device()};
   store('letture', all); ARCH.lettura(all[res.payload]);
 }
 // categorie dell'app delle classifiche di circuito
